@@ -1,0 +1,1720 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ระบบนับ Stock รถยนต์ (ออนไลน์ - รุ่นกระชับ)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Prompt & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Prompt', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            font-family: 'Prompt', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .vin-font {
+            font-family: 'JetBrains Mono', monospace;
+            letter-spacing: 0.08em;
+        }
+        @keyframes scanline {
+            0% { top: 10%; opacity: 0.2; }
+            50% { top: 85%; opacity: 1; }
+            100% { top: 10%; opacity: 0.2; }
+        }
+        .scanner-line {
+            position: absolute;
+            left: 5%;
+            right: 5%;
+            height: 2px;
+            background: #ef4444;
+            box-shadow: 0 0 8px 2px rgba(239, 68, 68, 0.7);
+            animation: scanline 2.5s infinite ease-in-out;
+        }
+        /* High Contrast Outdoor Sunlight Mode */
+        body.high-contrast {
+            background-color: #ffffff !important;
+            color: #000000 !important;
+        }
+        body.high-contrast .card-surface {
+            background-color: #ffffff !important;
+            border: 2px solid #000000 !important;
+            box-shadow: none !important;
+        }
+        body.high-contrast input, body.high-contrast select, body.high-contrast textarea {
+            border: 2px solid #000000 !important;
+            background-color: #fefce8 !important;
+            color: #000000 !important;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col pb-24 md:pb-8">
+
+    <!-- Top Header -->
+    <header class="bg-slate-900 text-white sticky top-0 z-30 shadow-md">
+        <div class="max-w-4xl mx-auto px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <div class="bg-blue-600 p-2 rounded-xl flex items-center justify-center shadow-inner shrink-0">
+                    <i class="ph-bold ph-car-profile text-xl text-white"></i>
+                </div>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                        <h1 class="font-bold text-sm sm:text-base leading-tight">ระบบนับ Stock รถยนต์ (ออนไลน์ - รุ่นกระชับ)</h1>
+                        <span id="syncStatusBadge" class="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0">
+                            <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+                            กำลังเชื่อมต่อ...
+                        </span>
+                    </div>
+                    <p class="text-[11px] text-slate-300 truncate mt-0.5">
+                        ห้องนับ: <strong id="headerRoomCode" class="font-mono text-blue-300">MAIN-STOCK</strong> • ผู้นับ: <strong id="headerUserName" class="text-emerald-300">พนักงาน</strong>
+                    </p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+                <button onclick="openRoomModal()" title="เปลี่ยนห้องนับ / แชร์ลิงก์ให้ทีม"
+                    class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1 shadow-sm transition">
+                    <i class="ph-bold ph-users-three text-base"></i>
+                    <span class="hidden sm:inline">ห้อง & แชร์</span>
+                </button>
+                <button id="toggleContrastBtn" onclick="toggleHighContrast()" title="โหมดสู้แสงแดด (High Contrast)"
+                    class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium flex items-center gap-1 transition">
+                    <i class="ph-bold ph-sun text-amber-400 text-base"></i>
+                </button>
+                <button id="toggleSoundBtn" onclick="toggleSound()" title="เปิด/ปิดเสียงแจ้งเตือน"
+                    class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">
+                    <i id="soundIcon" class="ph-bold ph-speaker-high text-base text-emerald-400"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Room & Share Quick Bar -->
+        <div class="bg-slate-950/95 border-t border-slate-800">
+            <div class="max-w-4xl mx-auto px-3 sm:px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-slate-400">รหัสห้อง:</span>
+                    <span id="barRoomCode" class="font-mono font-bold text-blue-300 bg-blue-950/80 border border-blue-800/60 px-2 py-0.5 rounded">MAIN-STOCK</span>
+                    <button onclick="copyShareLink()" class="text-emerald-300 hover:text-emerald-200 font-semibold flex items-center gap-1 bg-emerald-950/60 hover:bg-emerald-900/60 border border-emerald-800/50 px-2.5 py-0.5 rounded transition">
+                        <i class="ph-bold ph-share-network"></i> คัดลอกลิงก์ให้ทีม
+                    </button>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="text-slate-400">ผู้นับ:</span>
+                    <button onclick="openRoomModal()" class="text-white hover:text-blue-300 font-semibold underline decoration-dotted">
+                        <span id="barUserName">พนักงาน</span> <i class="ph-bold ph-pencil-simple text-[11px]"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Quick KPI Summary Bar -->
+        <div class="bg-slate-800/95 border-t border-slate-700/80">
+            <div class="max-w-4xl mx-auto px-3 py-2 grid grid-cols-4 gap-2 text-center">
+                <div class="bg-slate-900/70 rounded-lg py-1.5 px-1 border border-slate-700/50">
+                    <div class="text-[10px] sm:text-xs text-slate-400">นับรวมทั้งทีม</div>
+                    <div id="kpiTotal" class="font-bold text-base sm:text-lg text-white">0</div>
+                </div>
+                <div class="bg-slate-900/70 rounded-lg py-1.5 px-1 border border-emerald-800/50">
+                    <div class="text-[10px] sm:text-xs text-emerald-400">ตรงตามระบบ</div>
+                    <div id="kpiMatched" class="font-bold text-base sm:text-lg text-emerald-400">0</div>
+                </div>
+                <div class="bg-slate-900/70 rounded-lg py-1.5 px-1 border border-amber-800/50">
+                    <div class="text-[10px] sm:text-xs text-amber-400">รถเกิน/นอกแผน</div>
+                    <div id="kpiUnlisted" class="font-bold text-base sm:text-lg text-amber-400">0</div>
+                </div>
+                <div class="bg-slate-900/70 rounded-lg py-1.5 px-1 border border-rose-800/50">
+                    <div class="text-[10px] sm:text-xs text-rose-400">คงเหลือยังไม่นับ</div>
+                    <div id="kpiRemaining" class="font-bold text-base sm:text-lg text-rose-400">0</div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Desktop Navigation Tabs -->
+    <nav class="hidden md:block bg-white border-b border-slate-200 sticky top-[138px] z-20">
+        <div class="max-w-4xl mx-auto px-4 flex gap-2 py-2">
+            <button onclick="switchTab('scan')" id="deskTab-scan"
+                class="flex-1 py-2.5 px-4 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 bg-blue-600 text-white shadow-sm transition">
+                <i class="ph-bold ph-camera text-lg"></i> 1. สแกน / บันทึก VIN
+            </button>
+            <button onclick="switchTab('list')" id="deskTab-list"
+                class="flex-1 py-2.5 px-4 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 text-slate-600 hover:bg-slate-100 transition">
+                <i class="ph-bold ph-list-checks text-lg"></i> 2. รายการที่นับแล้ว (<span id="deskBadgeCount">0</span>)
+            </button>
+            <button onclick="switchTab('reconcile')" id="deskTab-reconcile"
+                class="flex-1 py-2.5 px-4 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 text-slate-600 hover:bg-slate-100 transition">
+                <i class="ph-bold ph-file-xls text-lg"></i> 3. เทียบยอด & Export / คู่มือ
+            </button>
+        </div>
+    </nav>
+
+    <!-- Toast / Notification Banner -->
+    <div id="toastContainer" class="fixed top-36 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md pointer-events-none flex flex-col gap-2"></div>
+
+    <!-- Main Content Container -->
+    <main class="flex-1 max-w-4xl w-full mx-auto px-3 sm:px-4 pt-4 space-y-4">
+
+        <!-- ==================== TAB 1: SCAN & RECORD ==================== -->
+        <section id="view-scan" class="space-y-4">
+
+            <!-- Camera & AI OCR Card -->
+            <div class="card-surface bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+                    <div class="flex items-center gap-2">
+                        <i class="ph-fill ph-aperture text-blue-600 text-xl"></i>
+                        <h2 class="font-semibold text-slate-800 text-sm sm:text-base">กล้องถ่ายภาพเลขตัวถัง (AI OCR)</h2>
+                    </div>
+                    <button id="toggleCameraBtn" onclick="toggleCamera()"
+                        class="text-xs px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 font-medium flex items-center gap-1 transition">
+                        <i class="ph-bold ph-video-camera"></i> <span id="cameraBtnText">เปิดกล้องสด</span>
+                    </button>
+                </div>
+
+                <!-- Viewfinder Area -->
+                <div class="relative bg-slate-900 w-full aspect-[16/10] sm:aspect-[21/9] max-h-[280px] flex items-center justify-center overflow-hidden">
+                    <video id="cameraVideo" autoplay playsinline muted class="w-full h-full object-cover hidden"></video>
+                    <img id="capturedPreview" alt="Captured VIN" class="w-full h-full object-contain hidden bg-black" />
+                    <canvas id="captureCanvas" class="hidden"></canvas>
+
+                    <div id="cameraPlaceholder" class="text-center p-6 text-slate-400 flex flex-col items-center">
+                        <div class="w-14 h-14 rounded-full bg-slate-800 flex items-center justify-center mb-2 border border-slate-700">
+                            <i class="ph-duotone ph-camera text-3xl text-blue-400"></i>
+                        </div>
+                        <p class="text-sm font-medium text-slate-200">ถ่ายภาพป้าย VIN กระจกหน้า หรือเพลทตัวถัง</p>
+                        <p class="text-xs text-slate-400 mt-1">ระบบ AI จะอ่านเลข VIN 17 หลักและเช็กซ้ำทั้งทีมให้อัตโนมัติ</p>
+                    </div>
+
+                    <div id="scannerOverlay" class="hidden absolute inset-0 pointer-events-none flex items-center justify-center">
+                        <div class="w-[88%] sm:w-[70%] h-24 border-2 border-emerald-400/90 rounded-xl relative shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]">
+                            <div class="scanner-line"></div>
+                            <span class="absolute -top-6 left-1/2 -translate-x-1/2 bg-black/75 text-emerald-300 text-[11px] px-2.5 py-0.5 rounded-full whitespace-nowrap">
+                                วางเลข VIN 17 หลักให้อยู่ในกรอบ
+                            </span>
+                        </div>
+                    </div>
+
+                    <div id="aiLoadingOverlay" class="hidden absolute inset-0 bg-slate-900/85 backdrop-blur-sm flex flex-col items-center justify-center text-white z-10">
+                        <div class="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-3"></div>
+                        <p class="font-semibold text-sm">AI กำลังอ่านเลข VIN 17 หลัก...</p>
+                        <p class="text-xs text-slate-300 mt-1">โปรดรอสักครู่</p>
+                    </div>
+                </div>
+
+                <!-- Camera Action Controls -->
+                <div class="p-3 bg-slate-50 border-t border-slate-200/80 grid grid-cols-2 gap-2.5">
+                    <button id="captureSnapBtn" onclick="captureAndReadVIN()"
+                        class="py-3.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-semibold text-sm shadow-sm flex items-center justify-center gap-2 transition">
+                        <i class="ph-bold ph-scan text-lg"></i>
+                        <span>ถ่ายภาพ & อ่าน VIN</span>
+                    </button>
+
+                    <label for="nativeFileInput"
+                        class="py-3.5 px-3 rounded-xl bg-white hover:bg-slate-100 active:scale-[0.99] text-slate-800 border border-slate-300 font-semibold text-sm shadow-sm flex items-center justify-center gap-2 cursor-pointer transition">
+                        <i class="ph-bold ph-image text-lg text-blue-600"></i>
+                        <span>กล้องมือถือ / เลือกรูป</span>
+                    </label>
+                    <input type="file" id="nativeFileInput" accept="image/*" capture="environment" class="hidden" onchange="handleNativeFileSelect(event)">
+                </div>
+            </div>
+
+            <!-- Compact VIN Entry Form (Only VIN, Staff, Free-text Zone) -->
+            <form id="vinEntryForm" onsubmit="handleSaveVehicle(event)" class="card-surface bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-4">
+
+                <!-- VIN 17 Input Field -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label for="vinInput" class="font-bold text-sm text-slate-800 flex items-center gap-1.5">
+                            <span>เลขตัวถัง (VIN No. 17 หลัก)</span>
+                            <span class="text-rose-500">*</span>
+                        </label>
+                        <span id="vinCharCounter" class="text-xs font-mono font-bold px-2.5 py-0.5 rounded-md bg-slate-200 text-slate-700">
+                            0 / 17 หลัก
+                        </span>
+                    </div>
+
+                    <div class="relative">
+                        <input type="text" id="vinInput" maxlength="17" autocomplete="off" autocapitalize="characters" spellcheck="false"
+                            placeholder="เช่น MR053BK3007123456"
+                            oninput="onVinInputChange()"
+                            class="vin-font w-full text-lg sm:text-xl font-bold uppercase px-3.5 py-3.5 pr-20 rounded-xl border-2 border-slate-300 focus:border-blue-600 focus:outline-none bg-slate-50 transition" />
+
+                        <div class="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                            <button type="button" onclick="pasteVinFromClipboard()" title="วางเลข VIN"
+                                class="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition">
+                                <i class="ph-bold ph-clipboard-text text-lg"></i>
+                            </button>
+                            <button type="button" onclick="clearVinInput()" title="ล้างช่อง"
+                                class="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition">
+                                <i class="ph-bold ph-x-circle text-lg"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="vinStatusFeedback" class="mt-2 text-xs flex flex-wrap items-center justify-between gap-2">
+                        <span id="vinValidationMsg" class="text-slate-500 flex items-center gap-1">
+                            <i class="ph-fill ph-info"></i> กรอกหรือสแกนให้ครบ 17 ตัวอักษร (เช็กซ้ำทั้งห้องอัตโนมัติ)
+                        </span>
+                        <label class="inline-flex items-center gap-1.5 text-slate-500 cursor-pointer select-none">
+                            <input type="checkbox" id="strictIsoCheck" checked onchange="onVinInputChange()" class="rounded text-blue-600">
+                            <span>มาตรฐาน ISO (ห้าม I, O, Q)</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Staff Name & Free-text Sticky Zone -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
+                    <div>
+                        <label for="staffInput" class="block text-xs font-semibold text-slate-700 mb-1 flex items-center justify-between">
+                            <span>ชื่อพนักงานที่นับ</span>
+                            <span class="text-[11px] text-emerald-600 font-normal"><i class="ph-fill ph-check-circle"></i> จำค่าในเครื่อง</span>
+                        </label>
+                        <input type="text" id="staffInput" placeholder="ระบุชื่อพนักงาน" oninput="syncStaffNameDisplay()"
+                            class="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-sm focus:border-blue-600 focus:outline-none" />
+                    </div>
+
+                    <div>
+                        <label for="zoneInput" class="block text-xs font-semibold text-slate-700 mb-1 flex items-center justify-between">
+                            <span>โซนจอด / แถว (พิมพ์อิสระ)</span>
+                            <span class="text-[11px] text-blue-600 font-normal"><i class="ph-fill ph-push-pin"></i> จำค่าล่าสุด</span>
+                        </label>
+                        <input type="text" id="zoneInput" placeholder="เช่น A1, ลานหน้า, ซอย 3 (หรือเว้นว่าง)"
+                            class="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-sm focus:border-blue-600 focus:outline-none" />
+                    </div>
+                </div>
+
+                <div class="pt-1">
+                    <button type="submit" id="saveStockBtn"
+                        class="w-full py-4 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-base shadow-md flex items-center justify-center gap-2 transition">
+                        <i class="ph-bold ph-cloud-arrow-up text-xl"></i>
+                        <span>บันทึกข้อมูลขึ้นห้องนับออนไลน์</span>
+                    </button>
+                </div>
+            </form>
+
+            <!-- Recent Scans Mini Feed -->
+            <div class="card-surface bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+                <div class="flex items-center justify-between mb-3">
+                    <h3 class="font-bold text-sm text-slate-800 flex items-center gap-1.5">
+                        <i class="ph-bold ph-clock-counter-clockwise text-blue-600"></i>
+                        <span>บันทึกล่าสุดในห้องนี้ (3 คันล่าสุด)</span>
+                    </h3>
+                    <button onclick="switchTab('list')" class="text-xs text-blue-600 hover:underline font-medium">
+                        ดูทั้งหมด &rarr;
+                    </button>
+                </div>
+                <div id="recentScansList" class="space-y-2"></div>
+            </div>
+        </section>
+
+        <!-- ==================== TAB 2: COUNTED INVENTORY LIST ==================== -->
+        <section id="view-list" class="hidden space-y-4">
+            <div class="card-surface bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                        <h2 class="font-bold text-base text-slate-800">รายการรถยนต์ที่นับแล้วในห้อง <span id="listRoomLabel" class="font-mono text-blue-600"></span></h2>
+                        <p class="text-xs text-slate-500">อัปเดตข้อมูลร่วมกันแบบ Real-time จากพนักงานทุกคน</p>
+                    </div>
+                    <button onclick="exportToCSV()" class="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm transition">
+                        <i class="ph-bold ph-microsoft-excel-logo text-base"></i> Export CSV / Excel
+                    </button>
+                </div>
+
+                <!-- Search & Filter Bar -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div class="sm:col-span-2 relative">
+                        <i class="ph-bold ph-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                        <input type="text" id="searchInput" oninput="renderInventoryList()"
+                            placeholder="ค้นหาเลข VIN 17 หลัก, โซนจอด, หรือชื่อผู้นับ..."
+                            class="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:border-blue-600 focus:outline-none" />
+                    </div>
+                    <div>
+                        <select id="statusFilter" onchange="renderInventoryList()"
+                            class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:border-blue-600 focus:outline-none">
+                            <option value="ALL">สถานะทั้งหมด (All)</option>
+                            <option value="MATCHED">ตรงตามระบบ (Matched)</option>
+                            <option value="UNLISTED">รถเกิน/นอกแผน (Unlisted)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="inventoryListContainer" class="divide-y divide-slate-100"></div>
+            </div>
+        </section>
+
+        <!-- ==================== TAB 3: RECONCILE, EXPORT & GUIDE ==================== -->
+        <section id="view-reconcile" class="hidden space-y-4">
+
+            <!-- Master Stock Import Card -->
+            <div class="card-surface bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <h2 class="font-bold text-base text-slate-800 flex items-center gap-2">
+                            <i class="ph-bold ph-database text-blue-600 text-lg"></i>
+                            <span>ข้อมูลตั้งต้นในระบบ (Master Stock List)</span>
+                        </h2>
+                        <p class="text-xs text-slate-500 mt-0.5">วางรายการเลข VIN 17 หลักจาก ERP ซิงก์ให้ทุกคนในห้องเทียบยอดตรงกันทันที</p>
+                    </div>
+                    <button type="button" onclick="loadSampleMasterData()"
+                        class="text-xs px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold border border-blue-200 transition shrink-0">
+                        โหลดข้อมูลตัวอย่าง
+                    </button>
+                </div>
+
+                <textarea id="masterVinTextarea" rows="4"
+                    placeholder="วางรายการ VIN 17 หลักที่นี่ (บรรทัดละ 1 คัน เช่น&#10;MR053BK3007100001&#10;MR053BK3007100002&#10;MR053BK3007100003)"
+                    class="vin-font w-full p-3 rounded-xl border border-slate-300 text-xs sm:text-sm uppercase focus:border-blue-600 focus:outline-none"></textarea>
+
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span id="masterCountInfo" class="text-xs font-medium text-slate-600">
+                        รายการตั้งต้นในห้องนี้: <strong>0</strong> คัน
+                    </span>
+                    <div class="flex gap-2">
+                        <button type="button" onclick="clearMasterList()"
+                            class="px-3 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition">
+                            ล้างรายการตั้งต้น
+                        </button>
+                        <button type="button" onclick="saveMasterList()"
+                            class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition">
+                            บันทึก & เทียบยอดทันที
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Missing / Uncounted Vehicles Card -->
+            <div class="card-surface bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3">
+                <div class="flex items-center justify-between">
+                    <h3 class="font-bold text-sm sm:text-base text-rose-700 flex items-center gap-1.5">
+                        <i class="ph-bold ph-warning-circle text-lg"></i>
+                        <span>รายการที่ยังไม่ได้นับ (Missing / Remaining)</span>
+                    </h3>
+                    <span id="missingBadge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700">0 คัน</span>
+                </div>
+                <div id="missingVehiclesList" class="max-h-56 overflow-y-auto divide-y divide-slate-100 text-sm"></div>
+            </div>
+
+            <!-- Export & Data Management Card -->
+            <div class="card-surface bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3">
+                <h3 class="font-bold text-base text-slate-800">ส่งออกรายงาน & จัดการข้อมูลห้อง</h3>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button onclick="exportToCSV()"
+                        class="py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm shadow-sm flex items-center justify-center gap-2 transition">
+                        <i class="ph-bold ph-file-csv text-xl"></i>
+                        <span>ดาวน์โหลดไฟล์ Excel / CSV</span>
+                    </button>
+
+                    <button onclick="openResetModal()"
+                        class="py-3.5 px-4 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold text-sm flex items-center justify-center gap-2 transition">
+                        <i class="ph-bold ph-trash text-xl"></i>
+                        <span>ล้างข้อมูลการนับในห้องนี้</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Short Guide: How to Share Link with Staff -->
+            <div class="card-surface bg-blue-50/70 rounded-2xl border border-blue-200 p-4 space-y-2">
+                <h3 class="font-bold text-sm sm:text-base text-blue-950 flex items-center gap-2">
+                    <i class="ph-fill ph-book-open-text text-blue-600 text-xl"></i>
+                    <span>วิธีใช้งานร่วมกันหลายคน</span>
+                </h3>
+                <ol class="list-decimal list-inside text-xs sm:text-sm text-slate-700 space-y-1.5 leading-relaxed">
+                    <li>กดปุ่ม <strong class="text-blue-700">"ห้อง & แชร์"</strong> เพื่อตั้งรหัสห้อง/รอบการนับ (เช่น <span class="font-mono bg-white px-1.5 py-0.5 rounded border">YARD-01</span>)</li>
+                    <li>กด <strong class="text-emerald-700">"คัดลอกลิงก์ให้ทีม"</strong> ส่งให้พนักงานทุกคนเปิดเข้าห้องเดียวกัน</li>
+                    <li>พนักงานพิมพ์ชื่อตนเอง ถ่ายรูปสแกนเลข VIN 17 หลัก และพิมพ์โซนจอด ระบบจะเช็กซ้ำและซิงก์ยอดรวมทั้งทีมแบบ Real-time ทันที</li>
+                </ol>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Bottom Mobile Navigation Bar -->
+    <nav class="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 z-30 px-2 py-1.5 shadow-[0_-4px_10px_rgba(0,0,0,0.05)]">
+        <div class="grid grid-cols-3 gap-1">
+            <button onclick="switchTab('scan')" id="mobTab-scan"
+                class="py-2.5 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-blue-600 bg-blue-50 font-semibold text-xs transition">
+                <i class="ph-bold ph-camera text-xl"></i>
+                <span>สแกน VIN</span>
+            </button>
+            <button onclick="switchTab('list')" id="mobTab-list"
+                class="py-2.5 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-slate-500 font-medium text-xs relative transition">
+                <i class="ph-bold ph-list-checks text-xl"></i>
+                <span>ที่นับแล้ว (<span id="mobBadgeCount">0</span>)</span>
+            </button>
+            <button onclick="switchTab('reconcile')" id="mobTab-reconcile"
+                class="py-2.5 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-slate-500 font-medium text-xs transition">
+                <i class="ph-bold ph-file-xls text-xl"></i>
+                <span>เทียบยอด/แชร์</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- Room & Staff Settings / Share Link Modal -->
+    <div id="roomModal" class="hidden fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4" onclick="closeRoomModal()">
+        <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4" onclick="event.stopPropagation()">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div class="flex items-center gap-2">
+                    <i class="ph-bold ph-users-three text-blue-600 text-xl"></i>
+                    <h3 class="font-bold text-base text-slate-900">ตั้งค่าห้องนับ & แชร์ลิงก์ให้ทีม</h3>
+                </div>
+                <button onclick="closeRoomModal()" class="p-1 text-slate-400 hover:text-slate-700">
+                    <i class="ph-bold ph-x text-xl"></i>
+                </button>
+            </div>
+
+            <div class="space-y-3">
+                <div>
+                    <label for="modalRoomInput" class="block text-xs font-bold text-slate-700 mb-1">
+                        รหัสห้อง / รอบการนับ (Room Code)
+                    </label>
+                    <input type="text" id="modalRoomInput" placeholder="เช่น MAIN-STOCK หรือ YARD-01"
+                        class="font-mono uppercase w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-bold focus:border-blue-600 focus:outline-none" />
+                    <p class="text-[11px] text-slate-500 mt-1">พนักงานที่ใช้รหัสห้องเดียวกันจะซิงก์ข้อมูลและตรวจสอบเลขซ้ำร่วมกัน</p>
+                </div>
+
+                <div>
+                    <label for="modalStaffInput" class="block text-xs font-bold text-slate-700 mb-1">
+                        ชื่อพนักงานของคุณ (ผู้นับ)
+                    </label>
+                    <input type="text" id="modalStaffInput" placeholder="เช่น สมชาย / พนักงาน 01"
+                        class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:border-blue-600 focus:outline-none" />
+                </div>
+
+                <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                    <div class="text-xs font-semibold text-slate-700">ลิงก์สำหรับแชร์ให้พนักงานเข้าห้องนี้:</div>
+                    <div class="flex gap-2">
+                        <input type="text" id="shareLinkInput" readonly
+                            class="flex-1 bg-white px-2.5 py-2 rounded-lg border border-slate-300 text-xs font-mono text-slate-700" />
+                        <button type="button" onclick="copyShareLink()"
+                            class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1 shrink-0 transition">
+                            <i class="ph-bold ph-copy"></i> คัดลอก
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-2">
+                <button type="button" onclick="closeRoomModal()"
+                    class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-100 transition">
+                    ปิด
+                </button>
+                <button type="button" onclick="applyRoomAndStaffSettings()"
+                    class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition">
+                    บันทึก & เข้าห้อง
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Photo Preview Modal -->
+    <div id="photoModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4" onclick="closePhotoModal()">
+        <div class="bg-slate-900 rounded-2xl max-w-lg w-full overflow-hidden border border-slate-700 shadow-2xl" onclick="event.stopPropagation()">
+            <div class="px-4 py-3 flex items-center justify-between border-b border-slate-800 text-white">
+                <span id="photoModalTitle" class="vin-font font-bold text-sm">VIN PHOTO</span>
+                <button onclick="closePhotoModal()" class="p-1 text-slate-400 hover:text-white">
+                    <i class="ph-bold ph-x text-xl"></i>
+                </button>
+            </div>
+            <div class="p-2 bg-black flex items-center justify-center">
+                <img id="photoModalImg" src="" alt="Full VIN" class="max-h-[70vh] w-auto object-contain rounded-lg" />
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Confirmation Modal -->
+    <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4">
+            <div class="flex items-center gap-3 text-rose-600">
+                <div class="w-10 h-10 rounded-full bg-rose-100 flex items-center justify-center shrink-0">
+                    <i class="ph-bold ph-warning text-xl"></i>
+                </div>
+                <h3 id="confirmTitle" class="font-bold text-base text-slate-900">ยืนยันการทำรายการ</h3>
+            </div>
+            <p id="confirmMessage" class="text-sm text-slate-600 leading-relaxed">คุณต้องการดำเนินการนี้ใช่หรือไม่?</p>
+            <div class="flex justify-end gap-2 pt-2">
+                <button type="button" onclick="closeConfirmModal()"
+                    class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-100 transition">
+                    ยกเลิก
+                </button>
+                <button type="button" id="confirmActionBtn"
+                    class="px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 shadow-sm transition">
+                    ยืนยัน
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Firebase Realtime Multi-User Sync & Application Logic -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // =========================================================================
+        // 1. STATE & ROOM / STAFF INITIALIZATION
+        // =========================================================================
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let unsubscribeVehicles = null;
+        let unsubscribeRoomMeta = null;
+
+        let currentRoom = 'MAIN-STOCK';
+        let currentStaff = 'พนักงาน';
+        let countedVehicles = []; // Shared room items: { id, vin, staff, zone, timestamp, photoDataUrl }
+        let masterVinList = [];   // Shared room master VINs
+
+        let mediaStream = null;
+        let currentCapturedBase64 = null;
+        let soundEnabled = true;
+        let confirmCallback = null;
+
+        function sanitizeRoomCode(raw) {
+            const clean = String(raw || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+            return clean || 'MAIN-STOCK';
+        }
+
+        function getInitialRoomCode() {
+            try {
+                const params = new URLSearchParams(window.location.search);
+                const fromUrl = params.get('room');
+                if (fromUrl) return sanitizeRoomCode(fromUrl);
+
+                const hash = window.location.hash || '';
+                const hashMatch = hash.match(/room=([A-Za-z0-9_-]+)/);
+                if (hashMatch) return sanitizeRoomCode(hashMatch[1]);
+
+                const savedRoom = localStorage.getItem('vin_stock_v3_last_room');
+                if (savedRoom) return sanitizeRoomCode(savedRoom);
+            } catch (e) {}
+            return 'MAIN-STOCK';
+        }
+
+        function getInitialStaffName() {
+            try {
+                return localStorage.getItem('vin_stock_v3_staff_name') || 'พนักงาน';
+            } catch (e) {
+                return 'พนักงาน';
+            }
+        }
+
+        function updateShareUrlInAddressBar() {
+            try {
+                const url = new URL(window.location.href);
+                url.searchParams.set('room', currentRoom);
+                window.history.replaceState({}, '', url.toString());
+                const shareInput = document.getElementById('shareLinkInput');
+                if (shareInput) shareInput.value = url.toString();
+            } catch (e) {
+                const shareInput = document.getElementById('shareLinkInput');
+                if (shareInput) shareInput.value = window.location.href;
+            }
+        }
+
+        function updateRoomAndStaffLabels() {
+            document.getElementById('headerRoomCode').textContent = currentRoom;
+            document.getElementById('barRoomCode').textContent = currentRoom;
+            document.getElementById('listRoomLabel').textContent = currentRoom;
+
+            const staffVal = document.getElementById('staffInput').value.trim() || currentStaff || 'พนักงาน';
+            currentStaff = staffVal;
+            document.getElementById('headerUserName').textContent = currentStaff;
+            document.getElementById('barUserName').textContent = currentStaff;
+            updateShareUrlInAddressBar();
+        }
+
+        window.syncStaffNameDisplay = function() {
+            const val = document.getElementById('staffInput').value.trim() || 'พนักงาน';
+            currentStaff = val;
+            try { localStorage.setItem('vin_stock_v3_staff_name', currentStaff); } catch (e) {}
+            document.getElementById('headerUserName').textContent = currentStaff;
+            document.getElementById('barUserName').textContent = currentStaff;
+        };
+
+        // =========================================================================
+        // 2. FIREBASE AUTHENTICATION & REALTIME LISTENERS
+        // =========================================================================
+        async function initFirebaseAndRoom() {
+            currentRoom = getInitialRoomCode();
+            currentStaff = getInitialStaffName();
+
+            try {
+                localStorage.setItem('vin_stock_v3_last_room', currentRoom);
+                const lastZone = localStorage.getItem(`vin_stock_v3_zone_${currentRoom}`);
+                if (lastZone) document.getElementById('zoneInput').value = lastZone;
+            } catch (e) {}
+
+            document.getElementById('staffInput').value = currentStaff;
+            updateRoomAndStaffLabels();
+
+            try {
+                if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+                    const firebaseConfig = JSON.parse(__firebase_config);
+                    const app = initializeApp(firebaseConfig);
+                    auth = getAuth(app);
+                    db = getFirestore(app);
+
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        await signInWithCustomToken(auth, __initial_auth_token);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                    currentUser = auth.currentUser;
+                    setSyncBadge('online');
+                    subscribeToRoomData();
+                } else {
+                    setSyncBadge('local');
+                    loadRoomFromLocalFallback();
+                }
+            } catch (err) {
+                console.error('Firebase init error:', err);
+                setSyncBadge('local');
+                loadRoomFromLocalFallback();
+            }
+        }
+
+        function setSyncBadge(mode) {
+            const badge = document.getElementById('syncStatusBadge');
+            if (mode === 'online') {
+                badge.className = 'inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0';
+                badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> ออนไลน์ Real-time`;
+            } else {
+                badge.className = 'inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0';
+                badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> โหมดเครื่องนี้`;
+            }
+        }
+
+        function getVehiclesCollectionRef() {
+            return collection(db, 'artifacts', appId, 'public', 'data', `stock_room_${currentRoom}_vehicles`);
+        }
+
+        function getRoomMetaDocRef() {
+            return doc(db, 'artifacts', appId, 'public', 'data', `stock_room_${currentRoom}_meta`, 'master_list');
+        }
+
+        function subscribeToRoomData() {
+            if (!db || !currentUser) return;
+
+            if (unsubscribeVehicles) unsubscribeVehicles();
+            if (unsubscribeRoomMeta) unsubscribeRoomMeta();
+
+            unsubscribeVehicles = onSnapshot(
+                getVehiclesCollectionRef(),
+                (snapshot) => {
+                    const items = [];
+                    snapshot.forEach((docSnap) => {
+                        items.push({ id: docSnap.id, ...docSnap.data() });
+                    });
+                    items.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+                    countedVehicles = items;
+                    updateAllUI();
+                    onVinInputChange();
+                },
+                (error) => {
+                    console.error('Vehicles snapshot error:', error);
+                    setSyncBadge('local');
+                }
+            );
+
+            unsubscribeRoomMeta = onSnapshot(
+                getRoomMetaDocRef(),
+                (docSnap) => {
+                    if (docSnap.exists()) {
+                        const data = docSnap.data();
+                        masterVinList = Array.isArray(data.vins) ? data.vins : [];
+                    } else {
+                        masterVinList = [];
+                    }
+                    document.getElementById('masterVinTextarea').value = masterVinList.join('\n');
+                    updateAllUI();
+                    onVinInputChange();
+                },
+                (error) => {
+                    console.error('Meta snapshot error:', error);
+                }
+            );
+        }
+
+        function loadRoomFromLocalFallback() {
+            try {
+                const v = localStorage.getItem(`vin_local_v3_v_${currentRoom}`);
+                countedVehicles = v ? JSON.parse(v) : [];
+                const m = localStorage.getItem(`vin_local_v3_m_${currentRoom}`);
+                masterVinList = m ? JSON.parse(m) : [];
+                document.getElementById('masterVinTextarea').value = masterVinList.join('\n');
+            } catch (e) {}
+            updateAllUI();
+            onVinInputChange();
+        }
+
+        function saveLocalFallback() {
+            try {
+                localStorage.setItem(`vin_local_v3_v_${currentRoom}`, JSON.stringify(countedVehicles));
+                localStorage.setItem(`vin_local_v3_m_${currentRoom}`, JSON.stringify(masterVinList));
+            } catch (e) {
+                const stripped = countedVehicles.map(x => ({ ...x, photoDataUrl: null }));
+                try { localStorage.setItem(`vin_local_v3_v_${currentRoom}`, JSON.stringify(stripped)); } catch (e2) {}
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            initFirebaseAndRoom();
+        });
+
+        // =========================================================================
+        // 3. ROOM MODAL & SHARE LINK
+        // =========================================================================
+        window.openRoomModal = function() {
+            document.getElementById('modalRoomInput').value = currentRoom;
+            document.getElementById('modalStaffInput').value = document.getElementById('staffInput').value.trim() || currentStaff;
+            updateShareUrlInAddressBar();
+            document.getElementById('roomModal').classList.remove('hidden');
+        };
+
+        window.closeRoomModal = function() {
+            document.getElementById('roomModal').classList.add('hidden');
+        };
+
+        window.applyRoomAndStaffSettings = function() {
+            const nextRoom = sanitizeRoomCode(document.getElementById('modalRoomInput').value);
+            const nextStaff = document.getElementById('modalStaffInput').value.trim() || 'พนักงาน';
+
+            currentStaff = nextStaff;
+            document.getElementById('staffInput').value = currentStaff;
+            try { localStorage.setItem('vin_stock_v3_staff_name', currentStaff); } catch (e) {}
+
+            const roomChanged = nextRoom !== currentRoom;
+            currentRoom = nextRoom;
+            try { localStorage.setItem('vin_stock_v3_last_room', currentRoom); } catch (e) {}
+
+            updateRoomAndStaffLabels();
+            closeRoomModal();
+
+            if (roomChanged) {
+                if (db && currentUser) {
+                    subscribeToRoomData();
+                } else {
+                    loadRoomFromLocalFallback();
+                }
+                showToast(`เข้าสู่ห้องนับ "${currentRoom}" แล้ว`, 'success');
+            } else {
+                showToast(`อัปเดตชื่อผู้นับเป็น "${currentStaff}" แล้ว`, 'info');
+            }
+        };
+
+        window.copyShareLink = function() {
+            updateShareUrlInAddressBar();
+            const shareInput = document.getElementById('shareLinkInput');
+
+            try {
+                if (shareInput) {
+                    shareInput.select();
+                    shareInput.setSelectionRange(0, 99999);
+                    document.execCommand('copy');
+                }
+                showToast(`คัดลอกลิงก์ห้อง "${currentRoom}" แล้ว ส่งให้ทีมงานได้เลย`, 'success');
+            } catch (e) {
+                showToast('คัดลอกลิงก์ไม่สำเร็จ กรุณาคัดลอก URL จากแถบด้านบน', 'warning');
+            }
+        };
+
+        // =========================================================================
+        // 4. AUDIO FEEDBACK (WEB AUDIO API)
+        // =========================================================================
+        function playBeep(type = 'success') {
+            if (!soundEnabled) return;
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+
+                if (type === 'success') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(880, ctx.currentTime);
+                    osc.frequency.setValueAtTime(1174.66, ctx.currentTime + 0.08);
+                    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.22);
+                    osc.start(ctx.currentTime);
+                    osc.stop(ctx.currentTime + 0.22);
+                } else {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(220, ctx.currentTime);
+                    osc.frequency.setValueAtTime(180, ctx.currentTime + 0.15);
+                    gain.gain.setValueAtTime(0.2, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.35);
+                    osc.start(ctx.currentTime);
+                    osc.stop(ctx.currentTime + 0.35);
+                }
+            } catch (e) {}
+        }
+
+        window.toggleSound = function() {
+            soundEnabled = !soundEnabled;
+            const icon = document.getElementById('soundIcon');
+            if (soundEnabled) {
+                icon.className = 'ph-bold ph-speaker-high text-base text-emerald-400';
+                showToast('เปิดเสียงแจ้งเตือนแล้ว', 'info');
+            } else {
+                icon.className = 'ph-bold ph-speaker-slash text-base text-slate-400';
+                showToast('ปิดเสียงแจ้งเตือนแล้ว', 'info');
+            }
+        };
+
+        window.toggleHighContrast = function() {
+            document.body.classList.toggle('high-contrast');
+            const isHC = document.body.classList.contains('high-contrast');
+            showToast(isHC ? 'เปิดโหมดสู้แสงแดด (High Contrast)' : 'กลับสู่โหมดแสดงผลปกติ', 'info');
+        };
+
+        // =========================================================================
+        // 5. CAMERA & GEMINI AI OCR FOR 17-DIGIT VIN
+        // =========================================================================
+        window.toggleCamera = async function() {
+            const video = document.getElementById('cameraVideo');
+            const placeholder = document.getElementById('cameraPlaceholder');
+            const overlay = document.getElementById('scannerOverlay');
+            const preview = document.getElementById('capturedPreview');
+            const btnText = document.getElementById('cameraBtnText');
+
+            if (mediaStream) {
+                stopCameraStream();
+                btnText.textContent = 'เปิดกล้องสด';
+                placeholder.classList.remove('hidden');
+                video.classList.add('hidden');
+                overlay.classList.add('hidden');
+                return;
+            }
+
+            try {
+                mediaStream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: { ideal: 'environment' },
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    },
+                    audio: false
+                });
+                video.srcObject = mediaStream;
+                video.classList.remove('hidden');
+                overlay.classList.remove('hidden');
+                placeholder.classList.add('hidden');
+                preview.classList.add('hidden');
+                btnText.textContent = 'ปิดกล้อง';
+            } catch (err) {
+                showToast('ไม่สามารถเปิดกล้องสดได้ กรุณาใช้ปุ่ม "กล้องมือถือ / เลือกรูป"', 'warning');
+            }
+        };
+
+        function stopCameraStream() {
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(track => track.stop());
+                mediaStream = null;
+            }
+        }
+
+        window.captureAndReadVIN = async function() {
+            const video = document.getElementById('cameraVideo');
+            if (!mediaStream || video.readyState < 2) {
+                await window.toggleCamera();
+                return;
+            }
+
+            const canvas = document.getElementById('captureCanvas');
+            const maxDim = 1024;
+            let w = video.videoWidth;
+            let h = video.videoHeight;
+            if (w > maxDim || h > maxDim) {
+                const ratio = Math.min(maxDim / w, maxDim / h);
+                w = Math.round(w * ratio);
+                h = Math.round(h * ratio);
+            }
+            canvas.width = w;
+            canvas.height = h;
+            canvas.getContext('2d').drawImage(video, 0, 0, w, h);
+
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+            processCapturedImage(dataUrl);
+        };
+
+        window.handleNativeFileSelect = function(event) {
+            const file = event.target.files?.[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const img = new Image();
+                img.onload = function() {
+                    const canvas = document.getElementById('captureCanvas');
+                    const maxDim = 1024;
+                    let w = img.width;
+                    let h = img.height;
+                    if (w > maxDim || h > maxDim) {
+                        const ratio = Math.min(maxDim / w, maxDim / h);
+                        w = Math.round(w * ratio);
+                        h = Math.round(h * ratio);
+                    }
+                    canvas.width = w;
+                    canvas.height = h;
+                    canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+
+                    const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.8);
+                    stopCameraStream();
+                    document.getElementById('cameraBtnText').textContent = 'เปิดกล้องสด';
+                    processCapturedImage(compressedDataUrl);
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+            event.target.value = '';
+        };
+
+        async function processCapturedImage(dataUrl) {
+            const preview = document.getElementById('capturedPreview');
+            const video = document.getElementById('cameraVideo');
+            const placeholder = document.getElementById('cameraPlaceholder');
+            const overlay = document.getElementById('scannerOverlay');
+
+            preview.src = dataUrl;
+            preview.classList.remove('hidden');
+            video.classList.add('hidden');
+            placeholder.classList.add('hidden');
+            overlay.classList.add('hidden');
+
+            createThumbnail(dataUrl, (thumbUrl) => {
+                currentCapturedBase64 = thumbUrl;
+            });
+
+            const base64Only = dataUrl.split(',')[1];
+            await extractVinWithGemini(base64Only);
+        }
+
+        function createThumbnail(dataUrl, callback) {
+            const img = new Image();
+            img.onload = () => {
+                const c = document.createElement('canvas');
+                const scale = Math.min(1, 320 / img.width);
+                c.width = Math.round(img.width * scale);
+                c.height = Math.round(img.height * scale);
+                c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                callback(c.toDataURL('image/jpeg', 0.6));
+            };
+            img.src = dataUrl;
+        }
+
+        async function extractVinWithGemini(base64ImageData) {
+            const loadingOverlay = document.getElementById('aiLoadingOverlay');
+            loadingOverlay.classList.remove('hidden');
+
+            const apiKey = "";
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+            const promptText = `You are an automotive logistics OCR specialist. Inspect this image of a vehicle windshield label, chassis plate, or barcode sticker. Extract the exact 17-character Vehicle Identification Number (VIN).
+Rules:
+1. A standard VIN is strictly 17 alphanumeric characters (uppercase A-Z and digits 0-9, never containing letters I, O, or Q).
+2. Return ONLY the 17-character VIN string with no spaces, dashes, or extra explanation.
+3. If no VIN is visible at all, return "NOT_FOUND".`;
+
+            const payload = {
+                contents: [{
+                    role: "user",
+                    parts: [
+                        { text: promptText },
+                        { inlineData: { mimeType: "image/jpeg", data: base64ImageData } }
+                    ]
+                }]
+            };
+
+            const delays = [1000, 2000, 4000];
+            let extractedText = null;
+
+            for (let attempt = 0; attempt <= delays.length; attempt++) {
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    const result = await response.json();
+                    extractedText = result?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
+                    break;
+                } catch (err) {
+                    if (attempt < delays.length) {
+                        await new Promise(res => setTimeout(res, delays[attempt]));
+                    } else {
+                        loadingOverlay.classList.add('hidden');
+                        showToast('เชื่อมต่อ AI OCR ไม่สำเร็จ กรุณาพิมพ์เลข VIN ด้วยตนเอง', 'error');
+                        playBeep('error');
+                        return;
+                    }
+                }
+            }
+
+            loadingOverlay.classList.add('hidden');
+
+            if (!extractedText || extractedText.includes('NOT_FOUND')) {
+                showToast('ไม่พบเลข VIN 17 หลักในภาพ กรุณาถ่ายให้ชัดขึ้นหรือพิมพ์เอง', 'warning');
+                playBeep('error');
+                return;
+            }
+
+            const cleanedVin = extractedText.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 17);
+            const vinInput = document.getElementById('vinInput');
+            vinInput.value = cleanedVin;
+            onVinInputChange();
+
+            if (cleanedVin.length === 17) {
+                showToast(`อ่านเลข VIN สำเร็จ: ${cleanedVin}`, 'success');
+                playBeep('success');
+            } else {
+                showToast(`อ่านได้ ${cleanedVin.length} หลัก กรุณาตรวจสอบให้ครบ 17 หลัก`, 'warning');
+            }
+        }
+
+        // =========================================================================
+        // 6. VIN VALIDATION, DUPLICATE DETECTION & REALTIME SAVE
+        // =========================================================================
+        function sanitizeVin(raw) {
+            return String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        }
+
+        window.onVinInputChange = function() {
+            const input = document.getElementById('vinInput');
+            const clean = sanitizeVin(input.value);
+            if (input.value !== clean) input.value = clean;
+
+            const counter = document.getElementById('vinCharCounter');
+            const msgEl = document.getElementById('vinValidationMsg');
+            const strictIso = document.getElementById('strictIsoCheck').checked;
+            const len = clean.length;
+
+            counter.textContent = `${len} / 17 หลัก`;
+
+            const hasForbidden = /[IOQ]/.test(clean);
+            const duplicateItem = countedVehicles.find(item => item.vin === clean);
+            const inMaster = masterVinList.length > 0 && masterVinList.includes(clean);
+
+            if (len === 0) {
+                counter.className = 'text-xs font-mono font-bold px-2.5 py-0.5 rounded-md bg-slate-200 text-slate-700';
+                input.classList.remove('border-emerald-500', 'border-rose-500', 'border-amber-500');
+                input.classList.add('border-slate-300');
+                msgEl.innerHTML = `<span class="text-slate-500 flex items-center gap-1"><i class="ph-fill ph-info"></i> กรอกหรือสแกนให้ครบ 17 ตัวอักษร (เช็กซ้ำทั้งห้องอัตโนมัติ)</span>`;
+                return;
+            }
+
+            if (duplicateItem) {
+                counter.className = 'text-xs font-mono font-bold px-2.5 py-0.5 rounded-md bg-rose-600 text-white';
+                input.classList.remove('border-emerald-500', 'border-slate-300', 'border-amber-500');
+                input.classList.add('border-rose-500');
+                msgEl.innerHTML = `<span class="text-rose-600 font-bold flex items-center gap-1"><i class="ph-fill ph-warning-octagon"></i> ซ้ำในห้อง! นับแล้วโดย "${escapeHtml(duplicateItem.staff || 'พนักงาน')}" โซน "${escapeHtml(duplicateItem.zone || '-')}"</span>`;
+                return;
+            }
+
+            if (strictIso && hasForbidden) {
+                counter.className = 'text-xs font-mono font-bold px-2.5 py-0.5 rounded-md bg-amber-500 text-white';
+                input.classList.remove('border-emerald-500', 'border-slate-300', 'border-rose-500');
+                input.classList.add('border-amber-500');
+                msgEl.innerHTML = `<span class="text-amber-700 font-semibold flex items-center gap-1"><i class="ph-fill ph-warning"></i> พบตัวอักษร I, O หรือ Q ซึ่งผิดมาตรฐาน VIN สากล</span>`;
+                return;
+            }
+
+            if (len === 17) {
+                counter.className = 'text-xs font-mono font-bold px-2.5 py-0.5 rounded-md bg-emerald-600 text-white';
+                input.classList.remove('border-slate-300', 'border-rose-500', 'border-amber-500');
+                input.classList.add('border-emerald-500');
+
+                if (masterVinList.length > 0) {
+                    msgEl.innerHTML = inMaster
+                        ? `<span class="text-emerald-700 font-semibold flex items-center gap-1"><i class="ph-fill ph-check-circle"></i> ครบ 17 หลัก และตรงกับข้อมูลตั้งต้นในห้อง</span>`
+                        : `<span class="text-amber-700 font-semibold flex items-center gap-1"><i class="ph-fill ph-question"></i> ครบ 17 หลัก (ไม่อยู่ในรายการตั้งต้น - รถเกิน/นอกแผน)</span>`;
+                } else {
+                    msgEl.innerHTML = `<span class="text-emerald-700 font-semibold flex items-center gap-1"><i class="ph-fill ph-check-circle"></i> เลข VIN ครบ 17 หลัก พร้อมบันทึก</span>`;
+                }
+            } else {
+                counter.className = 'text-xs font-mono font-bold px-2.5 py-0.5 rounded-md bg-blue-100 text-blue-800';
+                input.classList.remove('border-emerald-500', 'border-rose-500', 'border-amber-500');
+                input.classList.add('border-blue-500');
+                msgEl.innerHTML = `<span class="text-blue-700 flex items-center gap-1"><i class="ph-fill ph-pencil-simple"></i> ขาดอีก ${17 - len} หลัก</span>`;
+            }
+        };
+
+        window.handleSaveVehicle = async function(event) {
+            event.preventDefault();
+
+            const vinInput = document.getElementById('vinInput');
+            const vin = sanitizeVin(vinInput.value);
+            const strictIso = document.getElementById('strictIsoCheck').checked;
+
+            if (vin.length !== 17) {
+                showToast(`เลข VIN ต้องมีครบ 17 หลัก (ปัจจุบันมี ${vin.length} หลัก)`, 'error');
+                playBeep('error');
+                vinInput.focus();
+                return;
+            }
+
+            if (strictIso && /[IOQ]/.test(vin)) {
+                showToast('เลข VIN มาตรฐานห้ามมีตัวอักษร I, O, Q', 'error');
+                playBeep('error');
+                vinInput.focus();
+                return;
+            }
+
+            const existing = countedVehicles.find(item => item.vin === vin);
+            if (existing) {
+                showToast(`ซ้ำ! VIN ${vin} ถูกนับแล้วโดย ${existing.staff || 'พนักงาน'}`, 'error');
+                playBeep('error');
+                if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+                return;
+            }
+
+            const staff = document.getElementById('staffInput').value.trim() || currentStaff || 'พนักงาน';
+            const zone = document.getElementById('zoneInput').value.trim();
+
+            currentStaff = staff;
+            try {
+                localStorage.setItem('vin_stock_v3_staff_name', currentStaff);
+                if (zone) localStorage.setItem(`vin_stock_v3_zone_${currentRoom}`, zone);
+                else localStorage.removeItem(`vin_stock_v3_zone_${currentRoom}`);
+            } catch (e) {}
+            updateRoomAndStaffLabels();
+
+            const docId = vin;
+            const recordData = {
+                vin: vin,
+                staff: staff,
+                zone: zone || 'ไม่ระบุโซน',
+                timestamp: new Date().toISOString(),
+                photoDataUrl: currentCapturedBase64 || null
+            };
+
+            const saveBtn = document.getElementById('saveStockBtn');
+            saveBtn.disabled = true;
+
+            try {
+                if (db && currentUser) {
+                    await setDoc(doc(getVehiclesCollectionRef(), docId), recordData);
+                } else {
+                    countedVehicles.unshift({ id: docId, ...recordData });
+                    saveLocalFallback();
+                    updateAllUI();
+                }
+
+                // Reset VIN input & photo for next car while keeping staff & zone sticky
+                vinInput.value = '';
+                currentCapturedBase64 = null;
+
+                const preview = document.getElementById('capturedPreview');
+                preview.classList.add('hidden');
+                preview.src = '';
+                if (mediaStream) {
+                    document.getElementById('cameraVideo').classList.remove('hidden');
+                    document.getElementById('scannerOverlay').classList.remove('hidden');
+                } else {
+                    document.getElementById('cameraPlaceholder').classList.remove('hidden');
+                }
+
+                onVinInputChange();
+                playBeep('success');
+                if (navigator.vibrate) navigator.vibrate(80);
+                showToast(`บันทึกสำเร็จ: ${vin}`, 'success');
+            } catch (err) {
+                console.error('Save vehicle error:', err);
+                showToast('เกิดข้อผิดพลาดในการบันทึกข้อมูล กรุณาลองใหม่', 'error');
+                playBeep('error');
+            } finally {
+                saveBtn.disabled = false;
+            }
+        };
+
+        window.clearVinInput = function() {
+            const el = document.getElementById('vinInput');
+            el.value = '';
+            el.focus();
+            onVinInputChange();
+        };
+
+        window.pasteVinFromClipboard = async function() {
+            try {
+                const text = await navigator.clipboard.readText();
+                if (text) {
+                    document.getElementById('vinInput').value = sanitizeVin(text).slice(0, 17);
+                    onVinInputChange();
+                }
+            } catch (err) {
+                showToast('กรุณากดค้างที่ช่องกรอกแล้วเลือก "วาง (Paste)"', 'info');
+            }
+        };
+
+        // =========================================================================
+        // 7. MASTER STOCK RECONCILIATION & RENDERING
+        // =========================================================================
+        window.saveMasterList = async function() {
+            const raw = document.getElementById('masterVinTextarea').value;
+            const lines = raw.split(/[\r\n,;]+/)
+                .map(line => sanitizeVin(line))
+                .filter(vin => vin.length === 17);
+
+            const uniqueVins = Array.from(new Set(lines));
+
+            try {
+                if (db && currentUser) {
+                    await setDoc(getRoomMetaDocRef(), {
+                        vins: uniqueVins,
+                        updatedAt: new Date().toISOString(),
+                        updatedBy: currentStaff
+                    });
+                } else {
+                    masterVinList = uniqueVins;
+                    saveLocalFallback();
+                    updateAllUI();
+                }
+                showToast(`บันทึกข้อมูลตั้งต้น ${uniqueVins.length} คัน ให้ห้อง "${currentRoom}" แล้ว`, 'success');
+            } catch (err) {
+                showToast('บันทึกข้อมูลตั้งต้นไม่สำเร็จ', 'error');
+            }
+        };
+
+        window.clearMasterList = async function() {
+            try {
+                if (db && currentUser) {
+                    await setDoc(getRoomMetaDocRef(), { vins: [], updatedAt: new Date().toISOString() });
+                } else {
+                    masterVinList = [];
+                    saveLocalFallback();
+                    updateAllUI();
+                }
+                showToast('ล้างข้อมูลตั้งต้นในห้องนี้แล้ว', 'info');
+            } catch (err) {
+                showToast('ล้างข้อมูลไม่สำเร็จ', 'error');
+            }
+        };
+
+        window.loadSampleMasterData = function() {
+            const sample = [
+                'MR053BK3007100001',
+                'MR053BK3007100002',
+                'MR053BK3007100003',
+                'MR053BK3007100004',
+                'MR053BK3007100005'
+            ];
+            document.getElementById('masterVinTextarea').value = sample.join('\n');
+            window.saveMasterList();
+        };
+
+        function getReconciliationStats() {
+            const countedSet = new Set(countedVehicles.map(v => v.vin));
+            const masterSet = new Set(masterVinList);
+
+            let matchedCount = 0;
+            let unlistedCount = 0;
+
+            countedVehicles.forEach(v => {
+                if (masterSet.size === 0 || masterSet.has(v.vin)) matchedCount++;
+                else unlistedCount++;
+            });
+
+            const missingVins = masterVinList.filter(vin => !countedSet.has(vin));
+
+            return {
+                totalCounted: countedVehicles.length,
+                matched: masterSet.size > 0 ? matchedCount : countedVehicles.length,
+                unlisted: masterSet.size > 0 ? unlistedCount : 0,
+                remaining: missingVins.length,
+                missingVins
+            };
+        }
+
+        function updateAllUI() {
+            const stats = getReconciliationStats();
+            document.getElementById('kpiTotal').textContent = stats.totalCounted;
+            document.getElementById('kpiMatched').textContent = stats.matched;
+            document.getElementById('kpiUnlisted').textContent = stats.unlisted;
+            document.getElementById('kpiRemaining').textContent = stats.remaining;
+
+            document.getElementById('deskBadgeCount').textContent = stats.totalCounted;
+            document.getElementById('mobBadgeCount').textContent = stats.totalCounted;
+
+            document.getElementById('masterCountInfo').innerHTML =
+                `รายการตั้งต้นในห้องนี้: <strong>${masterVinList.length}</strong> คัน`;
+
+            renderRecentScans();
+            window.renderInventoryList();
+            renderMissingList(stats.missingVins);
+        }
+
+        function renderRecentScans() {
+            const container = document.getElementById('recentScansList');
+            if (countedVehicles.length === 0) {
+                container.innerHTML = `<p class="text-xs text-slate-400 text-center py-4">ยังไม่มีรายการที่บันทึกในห้องนี้ เริ่มถ่ายภาพหรือกรอก VIN ด้านบนได้เลย</p>`;
+                return;
+            }
+
+            container.innerHTML = countedVehicles.slice(0, 3).map(item => {
+                const isUnlisted = masterVinList.length > 0 && !masterVinList.includes(item.vin);
+                return `
+                <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        ${item.photoDataUrl
+                            ? `<img src="${item.photoDataUrl}" onclick="openPhotoModal('${item.vin}', '${item.photoDataUrl}')" class="w-10 h-10 rounded-lg object-cover border border-slate-300 cursor-pointer shrink-0" />`
+                            : `<div class="w-10 h-10 rounded-lg bg-slate-200 flex items-center justify-center text-slate-500 shrink-0"><i class="ph-bold ph-car"></i></div>`
+                        }
+                        <div class="min-w-0">
+                            <div class="vin-font font-bold text-xs sm:text-sm text-slate-900 truncate">${item.vin}</div>
+                            <div class="text-[11px] text-slate-500 truncate">
+                                <span class="font-semibold text-blue-700">${escapeHtml(item.staff || 'พนักงาน')}</span> • <span class="font-medium text-slate-700">${escapeHtml(item.zone)}</span> • ${formatTime(item.timestamp)}
+                            </div>
+                        </div>
+                    </div>
+                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0 ${isUnlisted ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">
+                        ${isUnlisted ? 'นอกแผน' : 'ปกติ'}
+                    </span>
+                </div>`;
+            }).join('');
+        }
+
+        window.renderInventoryList = function() {
+            const container = document.getElementById('inventoryListContainer');
+            const query = sanitizeVin(document.getElementById('searchInput').value);
+            const rawQuery = document.getElementById('searchInput').value.toLowerCase().trim();
+            const filter = document.getElementById('statusFilter').value;
+
+            const filtered = countedVehicles.filter(item => {
+                const isMatched = masterVinList.length === 0 || masterVinList.includes(item.vin);
+                if (filter === 'MATCHED' && !isMatched) return false;
+                if (filter === 'UNLISTED' && isMatched) return false;
+
+                if (!rawQuery) return true;
+                return item.vin.includes(query) ||
+                       (item.zone && item.zone.toLowerCase().includes(rawQuery)) ||
+                       (item.staff && item.staff.toLowerCase().includes(rawQuery));
+            });
+
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="text-center py-10 text-slate-400">
+                        <i class="ph-duotone ph-magnifying-glass text-4xl mb-2"></i>
+                        <p class="text-sm">ไม่พบรายการรถยนต์ตามเงื่อนไขที่ค้นหา</p>
+                    </div>`;
+                return;
+            }
+
+            container.innerHTML = filtered.map((item, idx) => {
+                const isUnlisted = masterVinList.length > 0 && !masterVinList.includes(item.vin);
+
+                return `
+                <div class="py-3 flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <span class="text-xs font-bold text-slate-400 w-5 text-right shrink-0">${idx + 1}.</span>
+                        ${item.photoDataUrl
+                            ? `<img src="${item.photoDataUrl}" onclick="openPhotoModal('${item.vin}', '${item.photoDataUrl}')" title="คลิกเพื่อขยายรูป" class="w-12 h-12 rounded-xl object-cover border border-slate-300 cursor-pointer shrink-0" />`
+                            : `<div class="w-12 h-12 rounded-xl bg-slate-100 border border-slate-200 flex flex-col items-center justify-center text-slate-400 shrink-0">
+                                <i class="ph-bold ph-car text-lg"></i>
+                               </div>`
+                        }
+                        <div class="min-w-0 space-y-1">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="vin-font font-bold text-sm sm:text-base text-slate-900 select-all">${item.vin}</span>
+                                ${masterVinList.length > 0 ? (
+                                    isUnlisted
+                                    ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">รถเกิน/นอกแผน</span>`
+                                    : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">ตรงตามระบบ</span>`
+                                ) : ''}
+                            </div>
+                            <div class="text-xs text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5">
+                                <span><i class="ph-fill ph-map-pin text-blue-600"></i> <strong>${escapeHtml(item.zone)}</strong></span>
+                                <span><i class="ph-fill ph-user text-emerald-600"></i> ${escapeHtml(item.staff || 'พนักงาน')}</span>
+                                <span class="text-slate-400"><i class="ph-regular ph-clock"></i> ${formatDateTime(item.timestamp)}</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button onclick="deleteVehicle('${item.id}')" title="ลบรายการนี้"
+                        class="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition shrink-0">
+                        <i class="ph-bold ph-trash text-lg"></i>
+                    </button>
+                </div>`;
+            }).join('');
+        };
+
+        function renderMissingList(missingVins) {
+            const container = document.getElementById('missingVehiclesList');
+            const badge = document.getElementById('missingBadge');
+            badge.textContent = `${missingVins.length} คัน`;
+
+            if (masterVinList.length === 0) {
+                container.innerHTML = `<p class="text-xs text-slate-400 py-4 text-center">ยังไม่ได้นำเข้าข้อมูลตั้งต้น (Master Stock List)</p>`;
+                return;
+            }
+
+            if (missingVins.length === 0) {
+                container.innerHTML = `<div class="py-4 text-center text-emerald-600 font-semibold text-xs flex items-center justify-center gap-1.5">
+                    <i class="ph-fill ph-check-circle text-lg"></i> นับครบตามรายการตั้งต้นทั้งหมดแล้ว!
+                </div>`;
+                return;
+            }
+
+            container.innerHTML = missingVins.map((vin, i) => `
+                <div class="py-2 px-1 flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs text-slate-400 w-6">${i + 1}.</span>
+                        <span class="vin-font font-semibold text-xs sm:text-sm text-slate-800">${vin}</span>
+                    </div>
+                    <button onclick="quickFillVin('${vin}')"
+                        class="text-[11px] px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold transition">
+                        เลือกไปบันทึก
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        window.quickFillVin = function(vin) {
+            window.switchTab('scan');
+            const input = document.getElementById('vinInput');
+            input.value = vin;
+            window.onVinInputChange();
+            input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        };
+
+        window.deleteVehicle = function(id) {
+            const item = countedVehicles.find(v => v.id === id);
+            if (!item) return;
+
+            openConfirmModal(
+                'ลบรายการรถยนต์',
+                `ต้องการลบเลข VIN ${item.vin} ออกจากห้อง "${currentRoom}" ใช่หรือไม่?`,
+                async () => {
+                    try {
+                        if (db && currentUser) {
+                            await deleteDoc(doc(getVehiclesCollectionRef(), id));
+                        } else {
+                            countedVehicles = countedVehicles.filter(v => v.id !== id);
+                            saveLocalFallback();
+                            updateAllUI();
+                        }
+                        showToast('ลบรายการเรียบร้อยแล้ว', 'info');
+                    } catch (err) {
+                        showToast('ลบรายการไม่สำเร็จ', 'error');
+                    }
+                }
+            );
+        };
+
+        window.openResetModal = function() {
+            openConfirmModal(
+                `ล้างข้อมูลการนับในห้อง "${currentRoom}"`,
+                'รายการรถยนต์ที่นับไว้ในห้องนี้ทั้งหมดจะถูกลบออก คุณแน่ใจหรือไม่?',
+                async () => {
+                    try {
+                        if (db && currentUser) {
+                            const targets = [...countedVehicles];
+                            for (const item of targets) {
+                                await deleteDoc(doc(getVehiclesCollectionRef(), item.id));
+                            }
+                        } else {
+                            countedVehicles = [];
+                            saveLocalFallback();
+                            updateAllUI();
+                        }
+                        showToast('ล้างข้อมูลการนับในห้องเรียบร้อยแล้ว', 'info');
+                    } catch (err) {
+                        showToast('ล้างข้อมูลไม่สำเร็จ', 'error');
+                    }
+                }
+            );
+        };
+
+        // =========================================================================
+        // 8. EXPORT CSV / EXCEL (CLEAN COLUMNS ONLY) & UTILITIES
+        // =========================================================================
+        window.exportToCSV = function() {
+            if (countedVehicles.length === 0 && masterVinList.length === 0) {
+                showToast('ยังไม่มีข้อมูลสำหรับส่งออก', 'warning');
+                return;
+            }
+
+            const headers = [
+                'ลำดับ',
+                'เลขตัวถัง (VIN 17 หลัก)',
+                'โซนจอด / แถว',
+                'ชื่อผู้นับ',
+                'เวลาที่บันทึก',
+                'สถานะเทียบยอด (Reconcile)'
+            ];
+
+            const rows = countedVehicles.map((item, index) => {
+                let reconcileStatus = 'นับแล้ว (ไม่มีแผนตั้งต้น)';
+                if (masterVinList.length > 0) {
+                    reconcileStatus = masterVinList.includes(item.vin) ? 'ตรงตามระบบ (Matched)' : 'รถเกิน/นอกแผน (Unlisted)';
+                }
+
+                return [
+                    index + 1,
+                    item.vin,
+                    item.zone,
+                    item.staff || 'พนักงาน',
+                    formatDateTime(item.timestamp),
+                    reconcileStatus
+                ];
+            });
+
+            const stats = getReconciliationStats();
+            if (stats.missingVins.length > 0) {
+                stats.missingVins.forEach((vin, i) => {
+                    rows.push([
+                        countedVehicles.length + i + 1,
+                        vin,
+                        '-',
+                        '-',
+                        '-',
+                        'ยังไม่ได้นับ (Missing)'
+                    ]);
+                });
+            }
+
+            const csvContent = [
+                headers.join(','),
+                ...rows.map(r => r.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+            ].join('\r\n');
+
+            const bom = new Uint8Array([0xEF, 0xBB, 0xBF]);
+            const blob = new Blob([bom, csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+
+            const now = new Date();
+            const dateStr = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `Vehicle_Stock_${currentRoom}_${dateStr}.csv`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+
+            showToast('ดาวน์โหลดไฟล์รายงาน CSV/Excel สำเร็จ', 'success');
+        };
+
+        window.switchTab = function(tabName) {
+            const views = ['scan', 'list', 'reconcile'];
+            views.forEach(v => {
+                document.getElementById(`view-${v}`).classList.toggle('hidden', v !== tabName);
+
+                const dBtn = document.getElementById(`deskTab-${v}`);
+                if (v === tabName) {
+                    dBtn.className = 'flex-1 py-2.5 px-4 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 bg-blue-600 text-white shadow-sm transition';
+                } else {
+                    dBtn.className = 'flex-1 py-2.5 px-4 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 text-slate-600 hover:bg-slate-100 transition';
+                }
+
+                const mBtn = document.getElementById(`mobTab-${v}`);
+                if (v === tabName) {
+                    mBtn.className = 'py-2.5 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-blue-600 bg-blue-50 font-semibold text-xs transition';
+                } else {
+                    mBtn.className = 'py-2.5 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-slate-500 font-medium text-xs relative transition';
+                }
+            });
+        };
+
+        window.openPhotoModal = function(vin, imgSrc) {
+            document.getElementById('photoModalTitle').textContent = `VIN: ${vin}`;
+            document.getElementById('photoModalImg').src = imgSrc;
+            document.getElementById('photoModal').classList.remove('hidden');
+        };
+
+        window.closePhotoModal = function() {
+            document.getElementById('photoModal').classList.add('hidden');
+        };
+
+        function openConfirmModal(title, message, onConfirm) {
+            document.getElementById('confirmTitle').textContent = title;
+            document.getElementById('confirmMessage').textContent = message;
+            confirmCallback = onConfirm;
+            document.getElementById('confirmModal').classList.remove('hidden');
+        }
+
+        window.closeConfirmModal = function() {
+            document.getElementById('confirmModal').classList.add('hidden');
+            confirmCallback = null;
+        };
+
+        document.getElementById('confirmActionBtn').addEventListener('click', () => {
+            if (confirmCallback) confirmCallback();
+            window.closeConfirmModal();
+        });
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+
+            const styles = {
+                success: 'bg-emerald-700 text-white border-emerald-500',
+                error: 'bg-rose-700 text-white border-rose-500',
+                warning: 'bg-amber-600 text-white border-amber-400',
+                info: 'bg-slate-800 text-white border-slate-600'
+            };
+
+            const icons = {
+                success: 'ph-check-circle',
+                error: 'ph-warning-octagon',
+                warning: 'ph-warning',
+                info: 'ph-info'
+            };
+
+            toast.className = `${styles[type] || styles.info} border px-4 py-3 rounded-xl shadow-lg text-xs sm:text-sm font-medium flex items-center gap-2.5 transition-all duration-300`;
+            toast.innerHTML = `<i class="ph-fill ${icons[type] || icons.info} text-lg shrink-0"></i><span>${escapeHtml(message)}</span>`;
+
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', '-translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
+
+        function formatTime(isoStr) {
+            const d = new Date(isoStr);
+            return d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+        }
+
+        function formatDateTime(isoStr) {
+            const d = new Date(isoStr);
+            return d.toLocaleString('th-TH', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+        }
+
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+    </script>
+</body>
+</html>
